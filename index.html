@@ -1,0 +1,490 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>A* vs. Dijkstra in Modern Game Pathfinding</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&family=Inter:wght@400;600&family=JetBrains+Mono:wght@400;700&display=swap">
+<style>
+:root{--ink:#0b1020;--panel:#161d31;--panel2:#1f2842;--paper:#f4efe4;--soft:#aab6cf;--dij:#5b8def;--ast:#ff9838;--wall:#56607a;--go:#3ddc97;--goal:#ff5c7a}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:#05070d;overflow:hidden;color:var(--soft);font-family:Inter,system-ui,-apple-system,Segoe UI,Arial,sans-serif}
+#stage{position:absolute;left:50%;top:50%;width:1600px;height:900px;transform-origin:0 0;background:var(--ink);overflow:hidden}
+.slide{position:absolute;inset:0;padding:56px 76px 60px;opacity:0;pointer-events:none;transition:opacity .35s;display:flex;flex-direction:column;gap:20px}
+.slide.on{opacity:1;pointer-events:auto}
+h1,h2,h3{font-family:'Space Grotesk',Arial,sans-serif;color:var(--paper);margin:0}
+h1{font-size:108px;line-height:1;letter-spacing:-2px}
+h2{font-size:54px;line-height:1.08;letter-spacing:-1px}
+p{margin:0;font-size:24px;line-height:1.4}
+.eye{font-family:'JetBrains Mono',monospace;font-size:19px;letter-spacing:3px;text-transform:uppercase;color:var(--ast)}
+.mono{font-family:'JetBrains Mono',monospace}
+b{color:var(--paper);font-weight:600}.cd{color:var(--dij);font-weight:600}.ca{color:var(--ast);font-weight:600}
+.row{display:flex;gap:40px;flex:1;min-height:0}
+.col{display:flex;flex-direction:column;gap:18px;min-width:0}
+.side{flex:1}
+canvas{display:block;border-radius:16px;background:var(--panel);touch-action:none;flex:none}
+.card{background:var(--panel);border-radius:16px;padding:22px 24px;display:flex;flex-direction:column;gap:8px}
+.btns{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+button{font:600 18px Inter,Arial,sans-serif;color:var(--paper);background:var(--panel2);border:1px solid #33405f;border-radius:10px;padding:9px 14px;cursor:pointer}
+button.on,button.pri{background:var(--ast);border-color:var(--ast);color:#1a1206}
+button.on.d{background:var(--dij);border-color:var(--dij);color:#06101f}
+.stat{font-family:'JetBrains Mono',monospace;font-size:21px;color:var(--paper)}
+.stat span{font-size:40px;font-weight:700}
+.fact{font-size:23px;line-height:1.38;padding-left:16px;border-left:4px solid var(--ast)}
+.fact.d{border-color:var(--dij)}
+.src{font-size:15px;color:#7f8aa5}
+.formula{font-family:'JetBrains Mono',monospace;font-size:38px;font-weight:700;color:var(--paper);background:var(--panel);border-radius:14px;padding:16px 22px}
+input[type=range]{accent-color:var(--ast);width:100%}
+#hud{position:absolute;right:20px;bottom:12px;font:15px 'JetBrains Mono',monospace;color:#5d6885;display:flex;gap:14px;align-items:center;z-index:5}
+#hud button{font-size:13px;padding:4px 9px}
+#bar{position:absolute;left:0;bottom:0;height:5px;background:var(--ast);transition:width .3s;z-index:5}
+#notes{position:absolute;left:0;right:0;bottom:0;background:#000e;color:#e9edf7;font-size:23px;line-height:1.45;padding:22px 76px 46px;display:none;z-index:4;max-height:46%;overflow:auto;border-top:2px solid var(--ast)}
+#notes.on{display:block}
+#bg{position:absolute;inset:0;border-radius:0;background:var(--ink);opacity:.28}
+.title{justify-content:center;gap:26px}.title>*{position:relative}
+.q{font-family:'Space Grotesk',Arial,sans-serif;font-size:34px;color:var(--paper);border-left:6px solid var(--ast);padding-left:20px;max-width:1100px;line-height:1.25}
+table{border-collapse:collapse;width:100%;font-size:23px}
+th{text-align:left;font:700 16px 'JetBrains Mono',monospace;letter-spacing:2px;color:var(--ast);padding:8px 14px;text-transform:uppercase}
+td{padding:13px 14px;border-top:1px solid #2a3552;vertical-align:top;line-height:1.3}
+td:first-child{color:var(--paper);font-weight:600;white-space:nowrap}
+.ans{display:grid;grid-template-columns:1fr 1fr;gap:18px}
+.ans .card{background:#12131a;gap:8px;padding:30px 32px}.ans .card p{font-size:26px;color:#d9dfef}.ans .n{font:700 17px 'JetBrains Mono',monospace;color:var(--ast);letter-spacing:2px}
+.ans h3{font-size:36px}
+</style>
+</head>
+<body>
+<div id="stage">
+
+<section class="slide title">
+  <canvas id="bg" width="1600" height="900"></canvas>
+  <p class="eye">A-I 370 · Final presentation · Topic 5</p>
+  <h1>A* vs. Dijkstra<br>in Modern Game<br>Pathfinding</h1>
+  <p class="q">How do modern game engines use heuristic search to improve real-time navigation?</p>
+  <p>Rishabh Sai Vobbilichetty · December 2, 2026</p>
+</section>
+
+<section class="slide">
+  <p class="eye">The problem</p>
+  <h2>This enemy re-plans its whole route 14 times a second</h2>
+  <div class="row">
+    <canvas id="cChase" style="width:920px;height:600px"></canvas>
+    <div class="col side">
+      <p class="stat"><span class="ca" id="hN">0</span> re-plans</p>
+      <p class="stat"><span id="hMs">0</span> ms per search, measured live</p>
+      <p class="fact">At 60 fps a frame is <b>16.7 ms</b>, shared with rendering, physics and animation.</p>
+      <p class="fact">Games have <b>hundreds of agents</b>, and the target keeps moving, so every one of them re-plans constantly.</p>
+      <p class="fact">Finding <i>a</i> shortest path is a solved problem. The real-time problem is finding it while <b>looking at as little of the map as possible</b>.</p>
+      <p class="src">Move the mouse over the map to be the target. Orange = cells the search looked at.</p>
+    </div>
+  </div>
+</section>
+
+<section class="slide">
+  <p class="eye">Setup</p>
+  <h2>What the player sees vs. what the AI sees</h2>
+  <div class="row">
+    <canvas id="cGraph" style="width:920px;height:600px"></canvas>
+    <div class="col side">
+      <div class="btns"><button id="gA" class="on">Player view</button><button id="gB">AI view</button></div>
+      <p class="fact"><b>Nodes</b>: places an agent can stand.</p>
+      <p class="fact"><b>Edges</b>: legal moves between neighbours.</p>
+      <p class="fact"><b>Costs</b>: the price of a move. Distance, plus penalties: mud costs 3 here.</p>
+      <p style="margin-top:6px">Pathfinding is <b>shortest path on a weighted graph</b>. Both algorithms today solve exactly that, and both return an optimal path.</p>
+      <p>They differ in one thing: <b>which node they expand next</b>.</p>
+    </div>
+  </div>
+</section>
+
+<section class="slide">
+  <p class="eye">Baseline · Dijkstra, 1959</p>
+  <h2>Dijkstra: always expand the cheapest node so far</h2>
+  <div class="row">
+    <div class="col"><canvas id="cStepD" style="width:868px;height:496px"></canvas>
+      <div class="btns"><button id="dStep">Step ▸</button><button id="dPlay">Replay</button><span class="stat" id="dStat" style="margin-left:auto"></span></div>
+      <p class="src mono">number = g(n), the cost from the start · outlined = in the queue · filled = expanded</p></div>
+    <div class="col side">
+      <div class="formula"><span class="cd">priority</span> = g(n)</div>
+      <p class="fact d">Keep a priority queue ordered by <b>g(n)</b>: exact cost from the start.</p>
+      <p class="fact d">Pop the cheapest node, relax its neighbours, repeat until the goal is popped.</p>
+      <p class="fact d"><b>Optimal</b> for non-negative costs. But it is <b>blind</b>: it has no idea where the goal is, so it grows as a ring in every direction.</p>
+    </div>
+  </div>
+</section>
+
+<section class="slide">
+  <p class="eye">The heuristic · A*, 1968</p>
+  <h2>A*: add a guess of what’s left</h2>
+  <div class="row">
+    <div class="col"><canvas id="cStepA" style="width:868px;height:496px"></canvas>
+      <div class="btns"><button id="aStep">Step ▸</button><button id="aPlay">Replay</button><span class="stat" id="aStat" style="margin-left:auto"></span></div>
+      <p class="src mono">g top-left · h top-right · f = g + h in the middle · same map as before</p></div>
+    <div class="col side">
+      <div class="formula"><span class="ca">priority</span> = g(n) + <span class="ca">h(n)</span></div>
+      <p class="fact"><span class="ca">h(n)</span> estimates the cost from n to the goal. Here: Manhattan distance.</p>
+      <p class="fact"><b>Admissible</b>, <span class="mono" style="font-size:20px">h(n) ≤ h*(n)</span>: never overestimates, so the path is still <b>optimal</b>.</p>
+      <p class="fact"><b>Consistent</b>, <span class="mono" style="font-size:20px">h(n) ≤ c(n,n′) + h(n′)</span>: no node ever needs expanding twice.</p>
+      <p class="fact">Set h = 0 and this exact code <b>is</b> Dijkstra.</p>
+      <p class="src">Hart, Nilsson &amp; Raphael, 1968: built at SRI for Shakey the robot</p>
+    </div>
+  </div>
+</section>
+
+<section class="slide">
+  <p class="eye">Head to head</p>
+  <h2>Same map, same optimal path. Who looks at less?</h2>
+  <div class="btns"><button class="pri" id="rGo">▶ Race</button><button data-map="open">Open field</button><button data-map="wall">Wall</button><button data-map="trap">Dead end</button><button data-map="maze">Maze</button><button data-map="swamp">Swamp (5× cost)</button>
+    <span class="src" style="font-size:17px;margin-left:12px">drag on a board to draw walls</span></div>
+  <div class="row" style="gap:28px;flex:none">
+    <div class="col"><p class="stat"><span class="cd" id="rN0">0</span> <b class="cd">Dijkstra</b> expanded <i id="rC0" style="font-style:normal;color:var(--soft)"></i></p><canvas id="cR0" style="width:710px;height:440px"></canvas></div>
+    <div class="col"><p class="stat"><span class="ca" id="rN1">0</span> <b class="ca">A*</b> expanded <i id="rC1" style="font-style:normal;color:var(--soft)"></i></p><canvas id="cR1" style="width:710px;height:440px"></canvas></div>
+  </div>
+  <p id="rMsg" style="font-size:28px;color:var(--paper)">&nbsp;</p>
+</section>
+
+<section class="slide">
+  <p class="eye">The trade-off</p>
+  <h2>The heuristic is a dial: f = g + <span class="ca">w</span>·h</h2>
+  <div class="row">
+    <canvas id="cW" style="width:920px;height:600px"></canvas>
+    <div class="col side">
+      <p class="stat">w = <span id="wV" class="ca">1.00</span></p>
+      <input type="range" id="wS" min="0" max="5" step="0.25" value="1">
+      <p class="stat"><span id="wN">0</span> expanded</p>
+      <p class="stat">path <span id="wC">0</span> <i id="wX" style="font-style:normal;font-size:21px"></i></p>
+      <p class="fact d"><b>w = 0</b>: Dijkstra. Floods the map.</p>
+      <p class="fact"><b>w = 1</b>: A*. Optimal, far less work.</p>
+      <p class="fact"><b>w &gt; 1</b>: weighted A*. Even less work, but the path can get longer.</p>
+      <p style="font-size:21px">Brown = swamp, 5× cost. Games often take the deal: a slightly worse path now beats a perfect one next frame.</p>
+    </div>
+  </div>
+</section>
+
+<section class="slide">
+  <p class="eye">Engine technique 1 of 4 · shrink the graph</p>
+  <h2>Unity &amp; Unreal run A* on a navmesh, not a grid</h2>
+  <div class="row">
+    <div class="col"><canvas id="cNav" style="width:920px;height:560px"></canvas><p class="src mono" id="nStat"></p></div>
+    <div class="col side">
+      <p class="fact"><b>Bake</b> (offline): walkable space becomes a few convex polygons.</p>
+      <p class="fact"><b>Search</b>: A* over polygons. Fewer nodes means every search is cheaper.</p>
+      <p class="fact"><b>Smooth</b>: the polygon corridor is “string-pulled” into straight segments.</p>
+      <p style="font-size:22px">Unity’s manual: A* is “what Unity uses.” Unreal, Godot and O3DE build on the open-source <b>Recast &amp; Detour</b>. Unreal even exposes a <span class="ca">HeuristicScale</span> setting: the w dial.</p>
+      <p class="src">Click the room to send the agent somewhere.</p>
+    </div>
+  </div>
+</section>
+
+<section class="slide">
+  <p class="eye">Engine technique 2 of 4 · a smarter heuristic</p>
+  <h2>Teach the heuristic about obstacles</h2>
+  <div class="btns"><button class="pri" id="xGo">▶ Replay</button><span class="src" style="font-size:17px">click a board to move the goal</span></div>
+  <div class="row" style="gap:28px;flex:none">
+    <div class="col"><p class="stat"><span class="ca" id="xN0">0</span> <b class="ca">straight-line h</b> <i id="xC0" style="font-style:normal;color:var(--soft)"></i></p><canvas id="cX0" style="width:710px;height:426px"></canvas></div>
+    <div class="col"><p class="stat"><span style="color:var(--go)" id="xN1">0</span> <b style="color:var(--go)">coarse-map h</b> <i id="xC1" style="font-style:normal;color:var(--soft)"></i></p><canvas id="cX1" style="width:710px;height:426px"></canvas></div>
+  </div>
+  <p style="font-size:23px;max-width:1300px">Solve a <b>coarse map of chunks</b> first (dashed line), then use its distances as h. <b>Factorio</b> does exactly this. In research the coarse-then-fine idea is called <b>HPA*</b>: up to 10× faster, within 1% of optimal.</p>
+</section>
+
+<section class="slide">
+  <p class="eye">Engine technique 3 of 4 · budget the search</p>
+  <h2>Spread one search across several frames</h2>
+  <div class="row">
+    <canvas id="cT" style="width:920px;height:580px"></canvas>
+    <div class="col side">
+      <div class="btns"><button data-bud="25">25 / frame</button><button data-bud="100" class="on">100 / frame</button><button data-bud="0">No limit</button></div>
+      <canvas id="cBars" style="width:480px;height:170px"></canvas>
+      <p class="stat"><span id="tF" class="ca">0</span> frames · worst frame <span id="tW" style="font-size:26px">0</span> nodes</p>
+      <p class="fact">Unity caps the search at <b>100 nodes per frame</b> by default (<span class="mono" style="font-size:18px">pathfindingIterationsPerFrame</span>).</p>
+      <p class="fact">The agent waits a few frames for its path, but <b>no frame ever spikes</b>.</p>
+      <p style="font-size:21px">Same idea: cap total nodes and accept a partial path toward the goal.</p>
+    </div>
+  </div>
+</section>
+
+<section class="slide">
+  <p class="eye">Engine technique 4 of 4 · know when not to use A*</p>
+  <h2>Many agents, one goal: Dijkstra once, from the goal</h2>
+  <div class="row">
+    <canvas id="cFlow" style="width:1000px;height:560px"></canvas>
+    <div class="col side">
+      <p class="stat"><span class="cd">1</span> search · <span id="fU">0</span> units</p>
+      <p class="stat" style="font-size:19px">A* would have run <b id="fA">0</b> searches</p>
+      <p class="fact d">A* answers <b>one-to-one</b>. Dijkstra answers <b>one-to-all</b>, which is exactly what many-to-one needs.</p>
+      <p class="fact d">So run <span class="cd">Dijkstra backwards from the goal</span>, once.</p>
+      <p class="fact d">Each cell stores an arrow to its cheapest neighbour: a <b>flow field</b>.</p>
+      <p class="fact d">Units don’t search. They read the arrow under their feet.</p>
+      <p class="src">Click anywhere to move the goal.</p>
+    </div>
+  </div>
+</section>
+
+<section class="slide">
+  <p class="eye">Evidence</p>
+  <h2>The same four ideas in shipped engines and games</h2>
+  <table>
+    <tr><th>Where</th><th>What it does</th><th>Idea</th></tr>
+    <tr><td>Unity</td><td>A* over navmesh polygons, capped at 100 nodes per frame by default</td><td>shrink + budget</td></tr>
+    <tr><td>Unreal · Godot · O3DE</td><td>Recast &amp; Detour navmesh A*; Unreal exposes HeuristicScale</td><td>shrink + weight</td></tr>
+    <tr><td>Left 4 Dead</td><td>“A* through Navigation Mesh” for every zombie and bot (Valve)</td><td>shrink</td></tr>
+    <tr><td>Factorio</td><td>An abstract pathfinder over map chunks supplies h for the real A*</td><td>smarter heuristic</td></tr>
+    <tr><td>HPA* (research, 2004)</td><td>Plan over clusters first, then refine: up to 10× faster, within 1% of optimal</td><td>hierarchy</td></tr>
+    <tr><td>RTS &amp; tower defense</td><td>Flow fields move whole armies with one search per destination</td><td>Dijkstra, once (many → 1)</td></tr>
+  </table>
+  <p class="src" style="font-size:16px">Unity Manual &amp; Scripting API · recastnavigation (GitHub) · Booth, “The AI Systems of Left 4 Dead” (Valve, 2009) · Factorio Friday Facts #317 · Botea, Müller &amp; Schaeffer (2004) · Emerson, Game AI Pro (2013)</p>
+</section>
+
+<section class="slide" style="background:var(--ast)">
+  <p class="eye" style="color:#231503">The answer</p>
+  <p class="q" style="color:#231503;border-color:#12131a;font-size:27px">How do modern game engines use heuristic search to improve real-time navigation?</p>
+  <h2 style="font-size:66px;color:#12131a;margin:10px 0 14px">They use A* to spend work only where the<br>path probably is, then engineer around it.</h2>
+  <div class="ans">
+    <div class="card"><p class="n">1 · GUIDE</p><h3>h(n) aims the search</h3><p>Same optimal path as Dijkstra, a fraction of the nodes.</p></div>
+    <div class="card"><p class="n">2 · SHRINK</p><h3>Navmeshes and hierarchies</h3><p>Fewer nodes, and heuristics that know about obstacles.</p></div>
+    <div class="card"><p class="n">3 · BUDGET</p><h3>Weights and per-frame caps</h3><p>Trade a little optimality or latency for a steady frame rate.</p></div>
+    <div class="card"><p class="n">4 · SWITCH</p><h3>Dijkstra as a flow field</h3><p>When many agents share a goal, the blind search wins.</p></div>
+  </div>
+</section>
+
+<section class="slide" style="justify-content:center;gap:26px">
+  <div class="row" style="flex:none;align-items:center;gap:60px">
+    <div class="col" style="flex:1;gap:22px">
+      <h1>Questions?</h1>
+      <p style="font-size:30px;color:var(--paper)">A* is Dijkstra with a sense of direction.</p>
+      <p style="font-size:24px">Code: <span class="mono ca" style="font-size:28px">github.com/rishabhsai/astar-vs-dijkstra</span></p>
+    </div>
+    <img alt="QR code for github.com/rishabhsai/astar-vs-dijkstra" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAuQAAALkCAIAAADIxrcyAAASNUlEQVR4Xu3YQW4byxVA0SjgOjjnNrhwboNzQnNNtIAgowCODfDzma5b7nPGatar6hJw0R/fX5//AgCo+nd1MACA/xIrAECaWAEA0sQKAJAmVgCANLECAKSJFQAgTawAAGliBQBIEysAQJpYAQDSxAoAkCZWAIA0sQIApIkVACBNrAAAaWIFAEgTKwBAmlgBANLECgCQJlYAgDSxAgCkiRUAIE2sAABpYgUASBMrAECaWAEA0sQKAJAmVgCANLECAKSJFQAgTawAAGliBQBIEysAQJpYAQDSxAoAkCZWAIA0sQIApIkVACDttGq68+W6amme9LjfnvzLv8OqO3m0c15l1fudmNyNyX4n605MZubPWHU3fFkBANLECgCQJlYAgDSxAgCkiRUAIE2sAABpYgUASBMrAECaWAEA0sQKAJAmVgCANLECAKSJFQAgTawAAGliBQBIEysAQJpYAQDSxAoAkCZWAIC0U3q6X3jcbzuOvcT5cl2y7o6Odq9W3Y3JOU9mXrXuxKr97mjyfo9mcq9W8WUFAEgTKwBAmlgBANLECgCQJlYAgDSxAgCkiRUAIE2sAABpYgUASBMrAECaWAEA0sQKAJAmVgCANLECAKSJFQAgTawAAGliBQBIEysAQJpYAQDSTunp3uB8ub7hV9/rcb+9d4E3mJzzZL+TdVfZcb+TmSd2XHdyJ1ft92gm72iVo90NX1YAgDSxAgCkiRUAIE2sAABpYgUASBMrAECaWAEA0sQKAJAmVgCANLECAKSJFQAgTawAAGliBQBIEysAQJpYAQDSxAoAkCZWAIA0sQIApIkVACDtlJ6OQzpfri/v+3G/vfzsZN1VJvvd0ap3NDnnybOT/U7WhRpfVgCANLECAKSJFQAgTawAAGliBQBIEysAQJpYAQDSxAoAkCZWAIA0sQIApIkVACBNrAAAaWIFAEgTKwBAmlgBANLECgCQJlYAgDSxAgCkiRUAIO2Ung7+ofPl+g+f+D0e99vLP7Rq5lUmZzV5dmLHdzSZedU5w6/4sgIApIkVACBNrAAAaWIFAEgTKwBAmlgBANLECgCQJlYAgDSxAgCkiRUAIE2sAABpYgUASBMrAECaWAEA0sQKAJAmVgCANLECAKSJFQAgTawAAGmn9HRv8Ljf3vCr/A2OdjdW7fd8uW53XVadFX+G99vnywoAkCZWAIA0sQIApIkVACBNrAAAaWIFAEgTKwBAmlgBANLECgCQJlYAgDSxAgCkiRUAIE2sAABpYgUASBMrAECaWAEA0sQKAJAmVgCANLECAKSd0tP9wvly3XFsnvS43578y/+36m5M1rXf5+14zqve747rTkzuBn2+rAAAaWIFAEgTKwBAmlgBANLECgCQJlYAgDSxAgCkiRUAIE2sAABpYgUASBMrAECaWAEA0sQKAJAmVgCANLECAKSJFQAgTawAAGliBQBIEysAQNpp1XSP+23V0vDbuc9/xuScz5frnxnyB5N1d9zvxGS//N18WQEA0sQKAJAmVgCANLECAKSJFQAgTawAAGliBQBIEysAQJpYAQDSxAoAkCZWAIA0sQIApIkVACBNrAAAaWIFAEgTKwBAmlgBANLECgCQJlYAgLSP76/PJQOeL9eX133cby8/O1n3aCbnPOEd/Rk7vt/JzJN7NVmX503e0dEc7U76sgIApIkVACBNrAAAaWIFAEgTKwBAmlgBANLECgCQJlYAgDSxAgCkiRUAIE2sAABpYgUASBMrAECaWAEA0sQKAJAmVgCANLECAKSJFQAgTawAAGkf31+f6QH/FufLdclWHvfby+tOZp6sezQ7nvNkZp43+T+avKPJuhOTmScm+z3azJOzmvBlBQBIEysAQJpYAQDSxAoAkCZWAIA0sQIApIkVACBNrAAAaWIFAEgTKwBAmlgBANLECgCQJlYAgDSxAgCkiRUAIE2sAABpYgUASBMrAECaWAEA0j6+vz7TA/7M+XLdbubH/bZk5slZTWZete6OJmd1NJM7yfN2vJOTuzHZ76p1JyYzr+LLCgCQJlYAgDSxAgCkiRUAIE2sAABpYgUASBMrAECaWAEA0sQKAJAmVgCANLECAKSJFQAgTawAAGliBQBIEysAQJpYAQDSxAoAkCZWAIA0sQIApJ3S0/3C4357eezz5frys5N1V9lx5lUmd2OVyfud7HfVupOZJ1btd7Lujnbc7453cke+rAAAaWIFAEgTKwBAmlgBANLECgCQJlYAgDSxAgCkiRUAIE2sAABpYgUASBMrAECaWAEA0sQKAJAmVgCANLECAKSJFQAgTawAAGliBQBIEysAQNpp1XTny3XV0ktM9vu4316eebLuKjvOPLHj+528o8l+V1m138m6E5N3tGrmVetOrDrnybqr+LICAKSJFQAgTawAAGliBQBIEysAQJpYAQDSxAoAkCZWAIA0sQIApIkVACBNrAAAaWIFAEgTKwBAmlgBANLECgCQJlYAgDSxAgCkiRUAIE2sAABpH99fn+kBf7fz5fq7f/LtHvfb29f4mclZTWa27vOOds4Tk7Pa0ar/o4nJzBOr7saq/U6sOitfVgCANLECAKSJFQAgTawAAGliBQBIEysAQJpYAQDSxAoAkCZWAIA0sQIApIkVACBNrAAAaWIFAEgTKwBAmlgBANLECgCQJlYAgDSxAgCkiRUAIO2Unu4XzpfrjmO/bNV+H/fbyzNPTNadnNWqdXd0tHPecb+T+zwxOauJyX5XzbzK5KxW8WUFAEgTKwBAmlgBANLECgCQJlYAgDSxAgCkiRUAIE2sAABpYgUASBMrAECaWAEA0sQKAJAmVgCANLECAKSJFQAgTawAAGliBQBIEysAQJpYAQDSTqumO1+uq5Ze4nG/vbzu5Kwm6+5ost9V5zxZd5XJOe9ost/J+1217o6Ods6Tu7EjX1YAgDSxAgCkiRUAIE2sAABpYgUASBMrAECaWAEA0sQKAJAmVgCANLECAKSJFQAgTawAAGliBQBIEysAQJpYAQDSxAoAkCZWAIA0sQIApIkVACDttGq6x/22aulDOV+uh9rv5F5Nnj3aOU9MzmryjiZWzTxZd0eT9zs5q8mzE5P9Tkz2u2pmX1YAgDSxAgCkiRUAIE2sAABpYgUASBMrAECaWAEA0sQKAJAmVgCANLECAKSJFQAgTawAAGliBQBIEysAQJpYAQDSxAoAkCZWAIA0sQIApIkVACDt4/vrMz1gyflyfXmcx/328rNHs+M5T2ZeZXInJ/tdte6OVp3VZN2Jyb2amOx31cyrTM5qwpcVACBNrAAAaWIFAEgTKwBAmlgBANLECgCQJlYAgDSxAgCkiRUAIE2sAABpYgUASBMrAECaWAEA0sQKAJAmVgCANLECAKSJFQAgTawAAGliBQBI+/j++kwP+DPny/XlmR/328vPTqyaedW6q0z2u6PJfV51VqtmXrXuxGTmiaPdjYnJO9rxnFfxZQUASBMrAECaWAEA0sQKAJAmVgCANLECAKSJFQAgTawAAGliBQBIEysAQJpYAQDSxAoAkCZWAIA0sQIApIkVACBNrAAAaWIFAEgTKwBAmlgBANI+vr8+lwx4vlyXrDvxuN8mj29n8o4mZzVZd2LVzJN1ed6qe7XK0e7V0d7vKqvulS8rAECaWAEA0sQKAJAmVgCANLECAKSJFQAgTawAAGliBQBIEysAQJpYAQDSxAoAkCZWAIA0sQIApIkVACBNrAAAaWIFAEgTKwBAmlgBANLECgCQ9vH99Zke8GfOl+vLMz/ut5efnaw7sWrmybo7Otr7nVh1N472jpzzn7HjvToaX1YAgDSxAgCkiRUAIE2sAABpYgUASBMrAECaWAEA0sQKAJAmVgCANLECAKSJFQAgTawAAGliBQBIEysAQJpYAQDSxAoAkCZWAIA0sQIApIkVACDt4/vrc8mA58t1ybqP++3ldVfNPHG0/a4yOedVVt1nZ/W8yVlN3u9k3YkdZ55Ytd9V6074sgIApIkVACBNrAAAaWIFAEgTKwBAmlgBANLECgCQJlYAgDSxAgCkiRUAIE2sAABpYgUASBMrAECaWAEA0sQKAJAmVgCANLECAKSJFQAgTawAAGkf31+fSwY8X64vr/u4315+drLuxI4z83eb3MlVdvz/3dGO57zjzBOT/e74v+/LCgCQJlYAgDSxAgCkiRUAIE2sAABpYgUASBMrAECaWAEA0sQKAJAmVgCANLECAKSJFQAgTawAAGliBQBIEysAQJpYAQDSxAoAkCZWAIA0sQIApJ3S0zH2uN9e/o3z5fryszva8awmM09M7sZk5smzk5knz/K8yTlP7sYqk/1OTNZddc6+rAAAaWIFAEgTKwBAmlgBANLECgCQJlYAgDSxAgCkiRUAIE2sAABpYgUASBMrAECaWAEA0sQKAJAmVgCANLECAKSJFQAgTawAAGliBQBIEysAQNopPV3M4357eaLz5frys0dbl+etulcTO848+R+cmJzV0aw6q8ndmDy7ar+r+LICAKSJFQAgTawAAGliBQBIEysAQJpYAQDSxAoAkCZWAIA0sQIApIkVACBNrAAAaWIFAEgTKwBAmlgBANLECgCQJlYAgDSxAgCkiRUAIE2sAABpp1XTPe63JUtbl3dYda/Ol+s7tpN1tP1O7tWqs5rMvMqqs1q17o58WQEA0sQKAJAmVgCANLECAKSJFQAgTawAAGliBQBIEysAQJpYAQDSxAoAkCZWAIA0sQIApIkVACBNrAAAaWIFAEgTKwBAmlgBANLECgCQJlYAgLTTqunOl+uqpXnS43578i//3+TZicm9mjy7o8l+J+931boTq2aerLujyX4nd/JodjwrX1YAgDSxAgCkiRUAIE2sAABpYgUASBMrAECaWAEA0sQKAJAmVgCANLECAKSJFQAgTawAAGliBQBIEysAQJpYAQDSxAoAkCZWAIA0sQIApIkVACDtlJ7uFx73245jL3G+XA+17iqr7uSq97vKZL+r3tHEZObJWa0y2e8qO57zjnxZAQDSxAoAkCZWAIA0sQIApIkVACBNrAAAaWIFAEgTKwBAmlgBANLECgCQJlYAgDSxAgCkiRUAIE2sAABpYgUASBMrAECaWAEA0sQKAJAmVgCAtFN6ujc4X65v+NX3etxv712ApSZ3ctXdONrME5OzmpjcjcnMk2ePZvKOjsaXFQAgTawAAGliBQBIEysAQJpYAQDSxAoAkCZWAIA0sQIApIkVACBNrAAAaWIFAEgTKwBAmlgBANLECgCQJlYAgDSxAgCkiRUAIE2sAABpYgUASDulp4N/6HG//cMn/ud8ub787MRk5onJfs3cN3m/q+x4r3Y0uRur3pEvKwBAmlgBANLECgCQJlYAgDSxAgCkiRUAIE2sAABpYgUASBMrAECaWAEA0sQKAJAmVgCANLECAKSJFQAgTawAAGliBQBIEysAQJpYAQDSxAoAkHZKTwebOF+um0z6e9jv8x732/N//IPJOU/WXWWy34nJWU1mnjw7mXny7Cq+rAAAaWIFAEgTKwBAmlgBANLECgCQJlYAgDSxAgCkiRUAIE2sAABpYgUASBMrAECaWAEA0sQKAJAmVgCANLECAKSJFQAgTawAAGliBQBIEysAQNopPd0bPO63N/wqP3LOz5uc1flyfX6h32gy88SO+10189FM7qR31OfLCgCQJlYAgDSxAgCkiRUAIE2sAABpYgUASBMrAECaWAEA0sQKAJAmVgCANLECAKSJFQAgTawAAGliBQBIEysAQJpYAQDSxAoAkCZWAIA0sQIApH18f30uGfB8uS5Zl+c97rfn//gHk/c7WXeVyX4nJmc1mXnHdXc0eUc72vFeTd7RjvtdxZcVACBNrAAAaWIFAEgTKwBAmlgBANLECgCQJlYAgDSxAgCkiRUAIE2sAABpYgUASBMrAECaWAEA0sQKAJAmVgCANLECAKSJFQAgTawAAGliBQBI+/j++kwPCAAcmy8rAECaWAEA0sQKAJAmVgCANLECAKSJFQAgTawAAGliBQBIEysAQJpYAQDSxAoAkCZWAIA0sQIApIkVACBNrAAAaWIFAEgTKwBAmlgBANLECgCQJlYAgDSxAgCkiRUAIE2sAABpYgUASBMrAECaWAEA0sQKAJAmVgCANLECAKSJFQAgTawAAGliBQBIEysAQJpYAQDSxAoAkCZWAIA0sQIApIkVACBNrAAAaf8BAdnfIYo2bVcAAAAASUVORK5CYII=" style="width:260px;height:260px;border-radius:16px">
+  </div>
+  <p class="src" style="font-size:18px;line-height:1.55;max-width:1300px"><b>Sources.</b> E. W. Dijkstra, “A note on two problems in connexion with graphs,” 1959 · Hart, Nilsson &amp; Raphael, “A Formal Basis for the Heuristic Determination of Minimum Cost Paths,” 1968 · Unity Manual, “Inner Workings of the Navigation System”; Scripting API, NavMesh.pathfindingIterationsPerFrame · Recast &amp; Detour, github.com/recastnavigation · Unreal Engine API, ARecastNavMesh · M. Booth, “The AI Systems of Left 4 Dead,” Valve, 2009 · Factorio Friday Facts #317, “New pathfinding algorithm,” 2019 · Botea, Müller &amp; Schaeffer, “Near Optimal Hierarchical Path-Finding,” 2004 · E. Emerson, “Crowd Pathfinding and Steering Using Flow Field Tiles,” Game AI Pro, 2013 · A. Patel, Red Blob Games, “Introduction to the A* Algorithm.” All demos are my own code running live in this page.</p>
+</section>
+
+<div id="notes"></div>
+<div id="bar"></div>
+<div id="hud"><span id="pos"></span><button id="bP">◀</button><button id="bX">▶</button></div>
+</div>
+
+<script>
+'use strict';
+const $=id=>document.getElementById(id), K={ink:'#0b1020',panel:'#161d31',floor:'#202a44',paper:'#f4efe4',soft:'#aab6cf',dij:'#5b8def',ast:'#ff9838',wall:'#56607a',go:'#3ddc97',goal:'#ff5c7a'};
+function rng(s){return()=>{s|=0;s=s+0x6D2B79F5|0;let t=Math.imul(s^s>>>15,1|s);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
+function mix(a,b,t){const p=c=>[1,3,5].map(i=>parseInt(c.slice(i,i+2),16)),x=p(a),y=p(b);return'rgb('+x.map((v,i)=>Math.round(v+(y[i]-v)*t)).join(',')+')'}
+function setup(id,w,h){const c=$(id);c.width=w*2;c.height=h*2;const x=c.getContext('2d');x.scale(2,2);c._w=w;c._h=h;return x}
+function pt(c,e){const r=c.getBoundingClientRect();return[(e.clientX-r.left)/r.width*c._w,(e.clientY-r.top)/r.height*c._h]}
+
+// ---------- search ----------
+class Heap{constructor(){this.a=[]}get size(){return this.a.length}
+ lt(p,q){return p[0]<q[0]||(p[0]===q[0]&&(p[1]<q[1]||(p[1]===q[1]&&p[2]<q[2])))}
+ push(v){const a=this.a;a.push(v);let i=a.length-1;while(i>0){const p=(i-1)>>1;if(!this.lt(a[i],a[p]))break;[a[i],a[p]]=[a[p],a[i]];i=p}}
+ pop(){const a=this.a,t=a[0],l=a.pop();if(a.length){a[0]=l;let i=0;for(;;){let m=i,L=2*i+1,R=L+1;if(L<a.length&&this.lt(a[L],a[m]))m=L;if(R<a.length&&this.lt(a[R],a[m]))m=R;if(m===i)break;[a[i],a[m]]=[a[m],a[i]];i=m}}return t}}
+// one function for both algorithms: h omitted = Dijkstra, h given = A*, w = heuristic weight
+function search(o){const w=o.w??1,h=o.h||(()=>0),g=new Map([[o.start,0]]),par=new Map(),closed=new Set(),order=[],H=new Heap();
+ let k=0,found=false;H.push([w*h(o.start),0,k++,o.start]);
+ while(H.size){const u=H.pop()[3];if(closed.has(u))continue;closed.add(u);order.push(u);if(u===o.goal){found=true;break}
+  for(const[v,c]of o.nb(u)){const ng=g.get(u)+c;if(ng<(g.has(v)?g.get(v):Infinity)){g.set(v,ng);par.set(v,u);H.push([ng+w*h(v),-ng,k++,v]);if(o.rec)o.rec.push([order.length,v,ng])}}}
+ const path=[];if(found){path.push(o.goal);while(path[0]!==o.start)path.unshift(par.get(path[0]))}
+ return{order,path,cost:found?g.get(o.goal):Infinity,found}}
+
+// ---------- grid helpers ----------
+const mkG=(c,r)=>({c,r,w:new Uint8Array(c*r),m:new Uint8Array(c*r)});
+const gnb=G=>n=>{const x=n%G.c,o=[],k=v=>G.m[v]?5:1;if(x+1<G.c&&!G.w[n+1])o.push([n+1,k(n+1)]);if(x>0&&!G.w[n-1])o.push([n-1,k(n-1)]);if(n+G.c<G.c*G.r&&!G.w[n+G.c])o.push([n+G.c,k(n+G.c)]);if(n>=G.c&&!G.w[n-G.c])o.push([n-G.c,k(n-G.c)]);return o};
+const man=(G,t)=>n=>Math.abs(n%G.c-t%G.c)+Math.abs(((n/G.c)|0)-((t/G.c)|0));
+function preset(G,name,seed){G.w.fill(0);G.m.fill(0);const c=G.c,r=G.r,my=r>>1,id=(x,y)=>y*c+x;let s=id(3,my),g=id(c-4,my);
+ if(name==='swamp'){for(let y=3;y<r-3;y++)for(let x=(c*.36)|0;x<=(c*.64)|0;x++)G.m[id(x,y)]=1;for(let y=my-3;y<=my+3;y++){G.w[id(c>>1,y)]=1;G.m[id(c>>1,y)]=0}}
+ if(name==='wall'){const x=(c*0.55)|0;for(let y=2;y<r;y++)G.w[id(x,y)]=1}
+ if(name==='trap'){const x0=(c*0.3)|0,x1=(c*0.62)|0,y0=(r*0.2)|0,y1=r-1-y0;for(let x=x0;x<=x1;x++){G.w[id(x,y0)]=1;G.w[id(x,y1)]=1}for(let y=y0;y<=y1;y++)G.w[id(x1,y)]=1}
+ if(name==='maze'){const R=rng(seed||7),C=c-(c%2?0:1),Rr=r-(r%2?0:1);G.w.fill(1);const st=[[1,1]];G.w[id(1,1)]=0;
+  while(st.length){const[x,y]=st[st.length-1],o=[[2,0],[-2,0],[0,2],[0,-2]].filter(([a,b])=>x+a>0&&y+b>0&&x+a<C-1&&y+b<Rr-1&&G.w[id(x+a,y+b)]);
+   if(!o.length){st.pop();continue}const[a,b]=o[(R()*o.length)|0];G.w[id(x+a/2,y+b/2)]=0;G.w[id(x+a,y+b)]=0;st.push([x+a,y+b])}
+  for(let y=1;y<Rr-1;y++)for(let x=1;x<C-1;x++)if(G.w[id(x,y)]&&R()<0.09)G.w[id(x,y)]=0;s=id(1,1);g=id(C-2,Rr-2)}
+ return{s,g}}
+function drawGrid(x,G,cs,o){x.fillStyle=K.panel;x.fillRect(0,0,G.c*cs,G.r*cs);const seen=new Map();if(o.order)for(let i=0;i<o.n;i++)seen.set(o.order[i],o.n-i);
+ for(let n=0;n<G.c*G.r;n++){const X=(n%G.c)*cs,Y=((n/G.c)|0)*cs;const base=G.m[n]?'#5a4630':K.floor;let f=base;if(G.w[n])f=K.wall;else if(seen.has(n)){const a=seen.get(n);f=a<4&&!o.flat?K.paper:mix(base,o.color,a<14&&!o.flat?1:.62)}
+  x.fillStyle=f;x.beginPath();x.roundRect(X+1,Y+1,cs-2,cs-2,cs*.18);x.fill()}
+ if(o.path&&o.pn>1){x.strokeStyle=K.paper;x.lineWidth=Math.max(4,cs*.26);x.lineJoin=x.lineCap='round';x.beginPath();o.path.slice(0,o.pn).forEach((n,i)=>x[i?'lineTo':'moveTo']((n%G.c+.5)*cs,(((n/G.c)|0)+.5)*cs));x.stroke()}
+ for(const[n,c]of[[o.s,K.go],[o.g,K.goal]]){x.fillStyle=c;x.strokeStyle=K.ink;x.lineWidth=2;x.beginPath();x.arc((n%G.c+.5)*cs,(((n/G.c)|0)+.5)*cs,Math.max(6,cs*.36),0,7);x.fill();x.stroke()}}
+
+const demos=[];
+
+// ---------- 0 title background ----------
+{const x=$('bg').getContext('2d'),G=mkG(64,36),cs=25;let run,t0=0,S,T,R=rng(11);
+ const fresh=()=>{do{G.w.fill(0);for(let i=0;i<34;i++){let n=(R()*G.c*G.r)|0,d=R()<.5?1:G.c;for(let k=0;k<4+R()*9;k++){if(n<G.c*G.r)G.w[n]=1;n+=d}}
+  S=((4+R()*28|0)*G.c)+2+(R()*8|0);T=((4+R()*28|0)*G.c)+G.c-3-(R()*8|0);G.w[S]=G.w[T]=0;run=search({start:S,goal:T,nb:gnb(G),h:man(G,T)})}while(!run.found);t0=performance.now()};
+ demos[0]={enter:fresh,tick(){const e=(performance.now()-t0)/1000,n=Math.min(run.order.length,(e*150)|0),pn=n<run.order.length?0:Math.min(run.path.length,((e-run.order.length/150)*90)|0);
+  drawGrid(x,G,cs,{order:run.order,n,color:K.ast,path:run.path,pn,s:S,g:T});if(e>run.order.length/150+run.path.length/90+1.6)fresh()}}}
+
+// ---------- 1 chase ----------
+{const cs=20,G=mkG(46,30),x=setup('cChase',920,600),R=rng(42);let ch,tg,res,acc=0,n=0,tot=0,lastM=0,ph=0;
+ for(let i=0;i<26;i++){let p=(R()*G.c*G.r)|0;const d=R()<.5?1:G.c;for(let k=0;k<5+R()*8;k++){if(p<G.c*G.r&&(d===G.c||p%G.c>0))G.w[p]=1;p+=d}}
+ const cell=(px,py)=>Math.min(G.r-1,Math.max(0,(py/cs)|0))*G.c+Math.min(G.c-1,Math.max(0,(px/cs)|0));
+ $('cChase').onpointermove=e=>{const m=cell(...pt($('cChase'),e));if(!G.w[m]){tg=m;lastM=performance.now()}};
+ demos[1]={enter(){ch=G.c+1;G.w[ch]=0;tg=G.c*15+40;G.w[tg]=0;n=0;tot=0;res=null},tick(dt){const now=performance.now();
+  if(now-lastM>3500){ph+=dt;const m=cell((.5+Math.cos(ph*.45)*.44)*920,(.5+Math.sin(ph*.8)*.42)*600);if(!G.w[m])tg=m}
+  acc+=dt;if(acc>.07||!res){acc=0;const t0=performance.now();res=search({start:ch,goal:tg,nb:gnb(G),h:man(G,tg)});tot+=performance.now()-t0;n++;if(res.path.length>1)ch=res.path[1]}
+  drawGrid(x,G,cs,{order:res.order,n:res.order.length,color:K.ast,flat:1,path:res.path,pn:res.path.length,s:tg,g:ch});
+  $('hN').textContent=n;$('hMs').textContent=(tot/n).toFixed(3)}}}
+
+// ---------- 2 graph view ----------
+{const W=920,Hh=600,x=setup('cGraph',W,Hh),c=12,r=8,cs=72,ox=28,oy=12,R=rng(5),T=[];let ai=0,a=0,auto=true,tin=0;
+ for(let i=0;i<c*r;i++){const v=R();T.push(v<.14?2:v<.3?1:0)}T[0]=T[c*r-1]=0;
+ const set=v=>{ai=v;$('gA').className=v?'':'on';$('gB').className=v?'on':''};$('gA').onclick=()=>{auto=false;set(0)};$('gB').onclick=()=>{auto=false;set(1)};
+ demos[2]={enter(){tin=performance.now();auto=true;set(0);a=0},tick(dt){if(auto&&performance.now()-tin>2200)set(1);a+=((ai?1:0)-a)*Math.min(1,dt*4);
+  x.fillStyle=K.panel;x.fillRect(0,0,W,Hh);
+  for(let n=0;n<c*r;n++){const X=ox+(n%c)*cs,Y=oy+((n/c)|0)*cs,t=T[n];x.globalAlpha=1-.75*a;x.fillStyle=t===2?'#6d7480':t===1?'#7a5a3a':((n%c+((n/c)|0))%2?'#58a84a':'#62b453');x.fillRect(X,Y,cs,cs);
+   if(t===2){x.fillStyle='#8b93a1';x.fillRect(X+10,Y+10,cs-20,cs-26);x.fillStyle='#565c68';x.fillRect(X+10,Y+cs-16,cs-20,8)}if(t===1){x.fillStyle='#63472c';for(let k=0;k<3;k++)x.fillRect(X+12+k*18,Y+20+k*12,14,6)}}
+  x.globalAlpha=a;x.lineWidth=3;
+  for(let n=0;n<c*r;n++){if(T[n]===2)continue;const X=ox+(n%c+.5)*cs,Y=oy+(((n/c)|0)+.5)*cs;
+   for(const m of[n+1,n+c]){if(m>=c*r||(m===n+1&&m%c===0)||T[m]===2)continue;const X2=ox+(m%c+.5)*cs,Y2=oy+(((m/c)|0)+.5)*cs,mud=T[n]===1||T[m]===1;x.strokeStyle=mud?K.ast:'#7f8db0';x.beginPath();x.moveTo(X,Y);x.lineTo(X2,Y2);x.stroke();
+    if(mud){x.fillStyle=K.ast;x.font='700 17px JetBrains Mono,monospace';x.textAlign='center';x.fillText('3',(X+X2)/2+(m===n+1?0:11),(Y+Y2)/2+(m===n+1?-7:6))}}}
+  for(let n=0;n<c*r;n++){if(T[n]===2)continue;x.fillStyle=n===0?K.go:n===c*r-1?K.goal:K.paper;x.beginPath();x.arc(ox+(n%c+.5)*cs,oy+(((n/c)|0)+.5)*cs,n===0||n===c*r-1?13:8,0,7);x.fill()}
+  x.globalAlpha=1}}}
+
+// ---------- 3 + 4 step-through ----------
+function mkStep(i,id,algo,pre){const cs=62,G=mkG(14,8),x=setup(id,868,496),S=3*14+2,T=4*14+11;let res,rec,step=0,acc=0,auto=true;
+ for(const[a,b]of[[6,1],[6,2],[6,3],[6,4],[6,5],[9,3],[9,4],[9,5],[9,6]])G.w[b*14+a]=1;
+ const run=()=>{rec=[[0,S,0]];res=search({start:S,goal:T,nb:gnb(G),h:algo?man(G,T):null,rec});step=0;acc=0};
+ $(pre+'Step').onclick=()=>{auto=false;step=Math.min(res.order.length,step+1)};$(pre+'Play').onclick=()=>{auto=true;run()};
+ demos[i]={enter(){auto=true;run()},tick(dt){if(auto){acc+=dt;if(acc>(algo?.3:.16)&&step<res.order.length){step++;acc=0}if(step>=res.order.length&&acc>4)run()}
+  const col=algo?K.ast:K.dij,hf=man(G,T),closed=new Set(res.order.slice(0,step)),gv=new Map();for(const[s,n,g]of rec)if(s<=step)gv.set(n,g);
+  x.fillStyle=K.panel;x.fillRect(0,0,868,496);x.textAlign='center';
+  for(let n=0;n<G.c*G.r;n++){const X=(n%G.c)*cs,Y=((n/G.c)|0)*cs,cur=step&&res.order[step-1]===n;x.beginPath();x.roundRect(X+2,Y+2,cs-4,cs-4,9);
+   x.fillStyle=G.w[n]?K.wall:cur?K.paper:closed.has(n)?mix(K.floor,col,.75):K.floor;x.fill();if(!G.w[n]&&gv.has(n)&&!closed.has(n)){x.strokeStyle=col;x.lineWidth=3;x.stroke()}
+   if(!G.w[n]&&gv.has(n)){const g=gv.get(n),h=algo?hf(n):0,dk=cur||closed.has(n);x.fillStyle=dk?'#0b1020':K.paper;x.font='700 '+(algo?22:26)+'px JetBrains Mono,monospace';x.fillText(g+h,X+cs/2,Y+cs/2+(algo?17:9));
+    if(algo){x.font='13px JetBrains Mono,monospace';x.fillStyle=dk?'#0b1020cc':K.soft;x.fillText(g,X+14,Y+19);x.fillText(h,X+cs-14,Y+19)}}}
+  if(step>=res.order.length){x.strokeStyle=K.paper;x.lineWidth=7;x.lineJoin=x.lineCap='round';x.globalAlpha=.9;x.beginPath();res.path.forEach((n,k)=>x[k?'lineTo':'moveTo']((n%G.c+.5)*cs,(((n/G.c)|0)+.5)*cs));x.stroke();x.globalAlpha=1}
+  for(const[n,c]of[[S,K.go],[T,K.goal]]){x.strokeStyle=c;x.lineWidth=5;x.beginPath();x.roundRect((n%G.c)*cs+4,((n/G.c)|0)*cs+4,cs-8,cs-8,8);x.stroke()}
+  $(pre+'Stat').innerHTML='<span class="'+(algo?'ca':'cd')+'">'+step+'</span> expanded'+(step>=res.order.length?' · path '+res.cost:'')}}}
+mkStep(3,'cStepD',0,'d');mkStep(4,'cStepA',1,'a');
+
+// ---------- 5 race ----------
+{const cs=20,Gd=mkG(35,22),xs=[setup('cR0',710,440),setup('cR1',710,440)],cv=[$('cR0'),$('cR1')];let S,T,runs=null,step=0,mode=null;
+ xs.forEach(x=>x.translate(5,0));
+ const load=m=>{({s:S,g:T}=preset(Gd,m,3+((Math.random()*90)|0)));go()},go=()=>{runs=[search({start:S,goal:T,nb:gnb(Gd)}),search({start:S,goal:T,nb:gnb(Gd),h:man(Gd,T)})];step=0};
+ document.querySelectorAll('[data-map]').forEach(b=>b.onclick=()=>load(b.dataset.map));$('rGo').onclick=go;
+ const at=(c,e)=>{const[px,py]=pt(c,e);return((py/cs)|0)*Gd.c+(((px-5)/cs)|0)};
+ cv.forEach(c=>{c.onpointerdown=e=>{c.setPointerCapture(e.pointerId);const n=at(c,e);mode=Gd.w[n]?0:1;ed(n)};c.onpointermove=e=>{if(mode!==null)ed(at(c,e))};c.onpointerup=()=>{if(mode!==null){mode=null;go()}}});
+ const ed=n=>{if(n<0||n>=Gd.c*Gd.r||n===S||n===T)return;Gd.w[n]=mode;Gd.m[n]=0;runs=null};
+ demos[5]={enter(){load('wall')},tick(){if(!runs){for(const i of[0,1])drawGrid(xs[i],Gd,cs,{s:S,g:T});return}step+=3;let done=true;
+  runs.forEach((r,i)=>{const n=Math.min(r.order.length,step),pn=Math.max(0,Math.min(r.path.length,step-r.order.length));if(n<r.order.length||pn<r.path.length)done=false;
+   drawGrid(xs[i],Gd,cs,{order:r.order,n,color:i?K.ast:K.dij,path:r.path,pn,s:S,g:T});$('rN'+i).textContent=n;$('rC'+i).textContent=n===r.order.length?(r.found?'· path '+r.cost:'· no path'):''});
+  $('rMsg').innerHTML=done&&runs[0].found?'Identical path cost ('+runs[0].cost+'). A* did <span class="ca">'+Math.round(runs[1].order.length/runs[0].order.length*100)+'%</span> of Dijkstra’s work.':'&nbsp;'}}}
+
+// ---------- 6 weight dial ----------
+{const cs=20,G=mkG(46,30),x=setup('cW',920,600),S=15*46+3,T=15*46+42;for(let y=4;y<=26;y++)for(let a=19;a<=27;a++)G.m[y*46+a]=1;
+ const optR=search({start:S,goal:T,nb:gnb(G)}),opt=optR.cost;
+ const draw=()=>{const w=+$('wS').value,r=search({start:S,goal:T,nb:gnb(G),h:man(G,T),w});drawGrid(x,G,cs,{order:r.order,n:r.order.length,color:w===0?K.dij:K.ast,flat:1,path:r.path,pn:r.path.length,s:S,g:T});
+  if(r.cost>opt){x.strokeStyle=K.go;x.lineWidth=3;x.setLineDash([8,7]);x.beginPath();optR.path.forEach((n,i)=>x[i?'lineTo':'moveTo']((n%G.c+.5)*cs,(((n/G.c)|0)+.5)*cs));x.stroke();x.setLineDash([])}
+  $('wV').textContent=w.toFixed(2);$('wV').className=w?'ca':'cd';$('wN').textContent=r.order.length;$('wC').textContent=r.cost;$('wX').innerHTML=r.cost>opt?'<em style="font-style:normal;color:#ff5c7a">+'+Math.round((r.cost/opt-1)*100)+'% vs optimal (dashed)</em>':'<em style="font-style:normal;color:#3ddc97">optimal</em>'};
+ $('wS').oninput=draw;demos[6]={enter(){$('wS').value=1;draw()},tick(){}}}
+
+// ---------- 7 navmesh ----------
+{const W=920,Hh=560,x=setup('cNav',W,Hh),OB=[[240,110,160,210],[560,270,180,180]],xs=[0,240,400,560,740,W],polys=[];
+ for(let i=0;i<5;i++){const o=OB.find(o=>o[0]===xs[i]);if(o){polys.push([xs[i],0,xs[i+1]-xs[i],o[1]]);polys.push([xs[i],o[1]+o[3],xs[i+1]-xs[i],Hh-o[1]-o[3]])}else polys.push([xs[i],0,xs[i+1]-xs[i],Hh])}
+ const ctr=p=>[p[0]+p[2]/2,p[1]+p[3]/2],padj=polys.map(()=>[]);polys.forEach((a,i)=>polys.forEach((b,j)=>{if(i!==j&&Math.abs(a[0]+a[2]-b[0])<1&&Math.min(a[1]+a[3],b[1]+b[3])-Math.max(a[1],b[1])>10){const d=Math.hypot(ctr(a)[0]-ctr(b)[0],ctr(a)[1]-ctr(b)[1]);padj[i].push([j,d]);padj[j].push([i,d])}}));
+ const inP=q=>polys.findIndex(p=>q[0]>=p[0]&&q[0]<=p[0]+p[2]&&q[1]>=p[1]&&q[1]<=p[1]+p[3]);
+ const clear=(a,b)=>{const n=Math.ceil(Math.hypot(b[0]-a[0],b[1]-a[1])/4);for(let k=0;k<=n;k++){const X=a[0]+(b[0]-a[0])*k/n,Y=a[1]+(b[1]-a[1])*k/n;for(const o of OB)if(X>o[0]+1&&X<o[0]+o[2]-1&&Y>o[1]+1&&Y<o[1]+o[3]-1)return false}return true};
+ const corners=[];for(const o of OB)for(const q of[[o[0]-14,o[1]-14],[o[0]+o[2]+14,o[1]-14],[o[0]-14,o[1]+o[3]+14],[o[0]+o[2]+14,o[1]+o[3]+14]])corners.push(q);
+ let agent=[60,480],goal,corr=[],smooth=[],t0=0,prog=0,first=true,lastUser=0,cells=0;for(let y=10;y<Hh;y+=20)for(let X=10;X<W;X+=20)if(inP([X,y])>=0)cells++;
+ const go=g=>{if(inP(g)<0)return;goal=g;const a=inP(agent),b=inP(g),hc=n=>Math.hypot(ctr(polys[n])[0]-ctr(polys[b])[0],ctr(polys[n])[1]-ctr(polys[b])[1]);corr=search({start:a,goal:b,nb:n=>padj[n],h:hc}).path;
+  const V=[agent.slice(),g,...corners],r=search({start:0,goal:1,nb:n=>V.map((v,i)=>i!==n&&clear(V[n],v)?[i,Math.hypot(v[0]-V[n][0],v[1]-V[n][1])]:null).filter(Boolean),h:n=>Math.hypot(V[n][0]-g[0],V[n][1]-g[1])});
+  smooth=r.path.map(i=>V[i]);t0=performance.now();prog=0;$('nStat').textContent='this room: '+polys.length+' polygons instead of '+cells+' grid cells (20 px) · corridor = '+corr.length+' polygons'};
+ $('cNav').onpointerdown=e=>{lastUser=performance.now();first=false;go(pt($('cNav'),e))};const Rn=rng(3);
+ demos[7]={enter(){first=true;agent=[60,480];go([850,70])},tick(dt){const ph=(performance.now()-t0)/1000+(first?0:1.6);
+  x.fillStyle='#1a2238';x.fillRect(0,0,W,Hh);const pa=Math.max(0,Math.min(1,(ph-1.6)/.6));
+  polys.forEach((p,i)=>{const ci=corr.indexOf(i),lit=ci>=0&&ph>2.6+ci*.25;x.fillStyle=lit?'#3a4a2f':mix('#1a2238','#22304f',pa);if(lit)x.fillStyle=mix('#22304f',K.go,.3);x.fillRect(p[0],p[1],p[2],p[3]);
+   if(pa>0){x.globalAlpha=pa;x.strokeStyle='#5d74ad';x.lineWidth=2;x.strokeRect(p[0]+1,p[1]+1,p[2]-2,p[3]-2);x.fillStyle=lit?K.paper:'#8fa3d6';x.beginPath();x.arc(...ctr(p),7,0,7);x.fill();x.globalAlpha=1}});
+  if(pa>0){x.globalAlpha=pa*.6;x.strokeStyle='#8fa3d6';x.lineWidth=1.5;x.setLineDash([5,5]);padj.forEach((l,i)=>l.forEach(([j])=>{if(j>i){x.beginPath();x.moveTo(...ctr(polys[i]));x.lineTo(...ctr(polys[j]));x.stroke()}}));x.setLineDash([]);x.globalAlpha=1}
+  for(const o of OB){x.fillStyle='#070a12';x.fillRect(o[0],o[1],o[2],o[3]);x.fillStyle=K.wall;x.fillRect(o[0]+6,o[1]+6,o[2]-12,o[3]-12)}
+  const ts=2.6+corr.length*.25+.4;if(ph>ts){const tot=smooth.slice(1).reduce((s,p,i)=>s+Math.hypot(p[0]-smooth[i][0],p[1]-smooth[i][1]),0);let d=Math.min(1,(ph-ts)/.5)*tot;x.strokeStyle=K.paper;x.lineWidth=5;x.lineCap=x.lineJoin='round';x.beginPath();x.moveTo(...smooth[0]);
+   for(let i=1;i<smooth.length&&d>0;i++){const L=Math.hypot(smooth[i][0]-smooth[i-1][0],smooth[i][1]-smooth[i-1][1]),f=Math.min(1,d/L);x.lineTo(smooth[i-1][0]+(smooth[i][0]-smooth[i-1][0])*f,smooth[i-1][1]+(smooth[i][1]-smooth[i-1][1])*f);d-=L}x.stroke();
+   if(ph>ts+.7){prog+=dt*230;let r=prog,i=1;for(;i<smooth.length;i++){const L=Math.hypot(smooth[i][0]-smooth[i-1][0],smooth[i][1]-smooth[i-1][1]);if(r<L){agent=[smooth[i-1][0]+(smooth[i][0]-smooth[i-1][0])*r/L,smooth[i-1][1]+(smooth[i][1]-smooth[i-1][1])*r/L];break}r-=L}
+    if(i>=smooth.length){agent=goal.slice();if(prog>tot+300&&performance.now()-lastUser>7000){first=false;let g;do{g=[30+Rn()*(W-60),30+Rn()*(Hh-60)]}while(inP(g)<0||Math.hypot(g[0]-agent[0],g[1]-agent[1])<400);go(g)}}}}
+  x.fillStyle=K.goal;x.beginPath();x.arc(...goal,11,0,7);x.fill();x.fillStyle=K.go;x.strokeStyle=K.ink;x.lineWidth=3;x.beginPath();x.arc(...agent,13,0,7);x.fill();x.stroke();
+  x.fillStyle=K.paper;x.font='700 22px Inter,Arial';x.textAlign='left';x.fillText(ph<1.6?'Level geometry':ph<2.6?'Bake: convex polygons, each one a graph node':ph<ts?'Search: A* over polygons gives a corridor':'Smooth: string-pull to a straight path',18,34)}}}
+
+// ---------- 8 abstract heuristic ----------
+{const cs=14,G=mkG(50,30),Kc=5,N=50*30,xs=[setup('cX0',710,426),setup('cX1',710,426)],id=(a,b)=>b*50+a;xs.forEach(x=>x.translate(5,3));
+ for(let a=12;a<=31;a++){G.w[id(a,5)]=G.w[id(a,6)]=1;G.w[id(a,23)]=G.w[id(a,24)]=1}for(let b=5;b<=24;b++)G.w[id(30,b)]=G.w[id(31,b)]=1;
+ for(let b=0;b<12;b++)G.w[id(40,b)]=1;for(let b=17;b<30;b++)G.w[id(38,b)]=1;
+ const S=id(4,15);let T=id(46,14),runs,step=0,comp,cent,nxt,gc,nAbs;
+ function abstract(){comp=new Int32Array(N).fill(-1);cent=[];let k=0; // flood-fill each 5x5 chunk into connected components
+  for(let n=0;n<N;n++){if(G.w[n]||comp[n]>=0)continue;const cx=((n%50)/Kc)|0,cy=(((n/50)|0)/Kc)|0,st=[n];let sx=0,sy=0,m=0;comp[n]=k;
+   while(st.length){const u=st.pop();sx+=u%50;sy+=(u/50)|0;m++;for(const[v]of gnb(G)(u))if(comp[v]<0&&(((v%50)/Kc)|0)===cx&&((((v/50)|0)/Kc)|0)===cy){comp[v]=k;st.push(v)}}
+   cent.push([sx/m,sy/m]);k++}
+  nAbs=k;gc=comp[T];cent[gc]=[T%50,(T/50)|0];const adj=cent.map(()=>new Set());
+  for(let n=0;n<N;n++)if(!G.w[n])for(const[v]of gnb(G)(n))if(comp[v]!==comp[n])adj[comp[n]].add(comp[v]);
+  const D=new Float64Array(k).fill(1e9);nxt=new Int32Array(k).fill(-1);const H=new Heap();D[gc]=0;H.push([0,0,0,gc]);let q=1; // Dijkstra over the abstract graph, from the goal
+  while(H.size){const[d,,,u]=H.pop();if(d>D[u])continue;for(const v of adj[u]){const nd=d+Math.hypot(cent[u][0]-cent[v][0],cent[u][1]-cent[v][1]);if(nd<D[v]){D[v]=nd;nxt[v]=u;H.push([nd,0,q++,v])}}}
+  return n=>{const c=comp[n];if(c===gc)return man(G,T)(n);const p=nxt[c];return p<0?man(G,T)(n):D[p]+Math.hypot(n%50-cent[p][0],((n/50)|0)-cent[p][1])}}
+ const go=()=>{const h2=abstract();runs=[search({start:S,goal:T,nb:gnb(G),h:man(G,T)}),search({start:S,goal:T,nb:gnb(G),h:h2})];step=0};
+ $('xGo').onclick=go;[$('cX0'),$('cX1')].forEach(c=>c.onpointerdown=e=>{const[px,py]=pt(c,e),n=id(((px-5)/cs)|0,((py-3)/cs)|0);if(n>=0&&n<N&&!G.w[n]&&n!==S){T=n;go()}});
+ demos[8]={enter:go,tick(){step+=4;runs.forEach((r,i)=>{const n=Math.min(r.order.length,step),pn=Math.max(0,Math.min(r.path.length,step-r.order.length)),x=xs[i];
+  drawGrid(x,G,cs,{order:r.order,n,color:i?K.go:K.ast,path:r.path,pn,s:S,g:T});
+  if(i){x.strokeStyle='#ffffff22';x.lineWidth=1;for(let a=0;a<=50;a+=Kc){x.beginPath();x.moveTo(a*cs,0);x.lineTo(a*cs,30*cs);x.stroke()}for(let b=0;b<=30;b+=Kc){x.beginPath();x.moveTo(0,b*cs);x.lineTo(50*cs,b*cs);x.stroke()}
+   x.strokeStyle=K.dij;x.lineWidth=3;x.setLineDash([7,6]);x.beginPath();let c=comp[S],k=0;x.moveTo((cent[c][0]+.5)*cs,(cent[c][1]+.5)*cs);while(c!==gc&&nxt[c]>=0&&k++<400){c=nxt[c];x.lineTo((cent[c][0]+.5)*cs,(cent[c][1]+.5)*cs)}x.stroke();x.setLineDash([])}
+  $('xN'+i).textContent=n;$('xC'+i).textContent=(n===r.order.length?'· path '+r.cost:'')+(i?' · +'+nAbs+' coarse':'')})}}}
+
+// ---------- 9 time slicing ----------
+{const cs=20,G=mkG(46,29),x=setup('cT',920,580),xb=setup('cBars',480,170),{s:S,g:T}=preset(G,'maze',12),res=search({start:S,goal:T,nb:gnb(G),h:man(G,T)}),FT=.13;let bud=100,t0=0;
+ document.querySelectorAll('[data-bud]').forEach(b=>b.onclick=()=>{bud=+b.dataset.bud;document.querySelectorAll('[data-bud]').forEach(q=>q.className=q===b?'on':'');t0=performance.now()});
+ demos[9]={enter(){t0=performance.now()},tick(){const L=res.order.length,per=bud||L,frames=Math.ceil(L/per),e=(performance.now()-t0)/1000,f=Math.min(frames,Math.floor(e/FT)+1),n=Math.min(L,f*per),done=n>=L&&e>frames*FT,pn=done?Math.min(res.path.length,((e-frames*FT)*60)|0):0;
+  drawGrid(x,G,cs,{order:res.order,n,color:K.ast,flat:1,path:res.path,pn,s:S,g:T});
+  x.fillStyle='#000a';x.beginPath();x.roundRect(14,14,330,36,8);x.fill();x.fillStyle=K.paper;x.font='700 18px JetBrains Mono,monospace';x.textAlign='left';x.fillText(done?'path ready, agent moves':'frame '+f+': path pending…',26,38);
+  xb.fillStyle=K.panel;xb.fillRect(0,0,480,170);const cap=150,sc=100/cap,bw=Math.min(40,440/Math.max(frames,8));
+  for(let k=0;k<f;k++){const v=Math.min(per,L-k*per),hh=Math.min(150,v*sc);xb.fillStyle=v>cap?K.goal:K.ast;xb.fillRect(20+k*bw,160-hh,bw-3,hh)}
+  xb.strokeStyle=K.paper;xb.setLineDash([6,5]);xb.lineWidth=1.5;xb.beginPath();xb.moveTo(10,160-cap*sc);xb.lineTo(470,160-cap*sc);xb.stroke();xb.setLineDash([]);xb.fillStyle=K.soft;xb.font='13px JetBrains Mono,monospace';xb.textAlign='left';xb.fillText('nodes per frame · dashed = frame budget (illustrative)',12,160-cap*sc-8);
+  $('tF').textContent=f;$('tW').textContent=Math.min(per,L);$('tW').style.color=per>cap?K.goal:K.paper;if(e>frames*FT+res.path.length/60+3)t0=performance.now()}}}
+
+// ---------- 10 flow field ----------
+{const cs=20,c=50,r=28,W=1000,Hh=560,x=setup('cFlow',W,Hh),wl=new Uint8Array(c*r),R=rng(8),U=[];let goal=14*c+44,dist,arrow,order,t0=0,maxd=1,asks=0;
+ for(const X of[12,25,37]){const g1=3+((R()*8)|0),g2=16+((R()*8)|0);for(let y=0;y<r;y++)if(!(y>=g1&&y<g1+3)&&!(y>=g2&&y<g2+3))wl[y*c+X]=1}
+ for(let k=0;k<22;k++){const n=(R()*c*r)|0;for(let d=0;d<3;d++)if((n+d)%c>d)wl[n+d]=1}
+ const nb=n=>{const X=n%c,y=(n/c)|0,o=[],f=(a,b)=>a>=0&&b>=0&&a<c&&b<r&&!wl[b*c+a];for(const[a,b]of[[1,0],[-1,0],[0,1],[0,-1]])if(f(X+a,y+b))o.push([n+a+b*c,1]);
+  for(const[a,b]of[[1,1],[1,-1],[-1,1],[-1,-1]])if(f(X+a,y+b)&&f(X+a,y)&&f(X,y+b))o.push([n+a+b*c,1.414]);return o};
+ const field=()=>{wl[goal]=0;dist=new Float32Array(c*r).fill(1e9);arrow=new Int32Array(c*r).fill(-1);order=[];const H=new Heap();dist[goal]=0;H.push([0,0,0,goal]);let k=1;const done=new Uint8Array(c*r);
+  while(H.size){const[d,,,u]=H.pop();if(done[u])continue;done[u]=1;order.push(u);for(const[v,w]of nb(u))if(d+w<dist[v]){dist[v]=d+w;arrow[v]=u;H.push([d+w,0,k++,v])}}maxd=dist[order[order.length-1]];t0=performance.now()};
+ const spawn=u=>{for(;;){const n=(Math.random()*c*r)|0;if(!wl[n]&&dist[n]<1e9&&dist[n]>14){u.x=n%c+.5;u.y=((n/c)|0)+.5;u.ox=Math.random()*.6-.3;u.oy=Math.random()*.6-.3;u.s=5+Math.random()*3;return}}};
+ $('cFlow').onpointerdown=e=>{const[px,py]=pt($('cFlow'),e),n=((py/cs)|0)*c+((px/cs)|0);if(n>=0&&n<c*r&&!wl[n]){goal=n;field()}};
+ demos[10]={enter(){field();U.length=0;for(let k=0;k<380;k++){const u={};spawn(u);U.push(u)}$('fU').textContent=U.length;asks=U.length},
+  tick(dt){const rev=Math.min(order.length,((performance.now()-t0)/900*order.length)|0),ready=rev>=order.length,vis=new Uint8Array(c*r);for(let i=0;i<rev;i++)vis[order[i]]=1;
+   x.fillStyle=K.panel;x.fillRect(0,0,W,Hh);x.lineWidth=1.5;
+   for(let n=0;n<c*r;n++){const X=(n%c)*cs,Y=((n/c)|0)*cs;x.fillStyle=wl[n]?K.wall:vis[n]?mix(K.dij,K.floor,.25+.7*dist[n]/maxd):K.floor;x.fillRect(X+1,Y+1,cs-2,cs-2);
+    if(vis[n]&&arrow[n]>=0){const dx=(arrow[n]%c)-(n%c),dy=((arrow[n]/c)|0)-((n/c)|0),l=Math.hypot(dx,dy),ux=dx/l,uy=dy/l,cx=X+cs/2,cy=Y+cs/2;x.strokeStyle='#ffffff55';x.beginPath();x.moveTo(cx-ux*5,cy-uy*5);x.lineTo(cx+ux*5,cy+uy*5);x.lineTo(cx+ux*5-ux*3-uy*3,cy+uy*5-uy*3+ux*3);x.stroke()}}
+   const gx=(goal%c+.5)*cs,gy=(((goal/c)|0)+.5)*cs;
+   if(ready)for(const u of U){const n=((u.y|0)*c)+(u.x|0);if(Math.hypot(u.x*cs-gx,u.y*cs-gy)<12){spawn(u);asks++;continue}const a=arrow[n];let tx=a>=0?a%c+.5+u.ox:goal%c+.5,ty=a>=0?((a/c)|0)+.5+u.oy:((goal/c)|0)+.5;if(a===goal){tx=goal%c+.5;ty=((goal/c)|0)+.5}
+    const dx=tx-u.x,dy=ty-u.y,l=Math.hypot(dx,dy)||1;u.x+=dx/l*u.s*dt;u.y+=dy/l*u.s*dt;if(wl[((u.y|0)*c)+(u.x|0)]){u.x=n%c+.5;u.y=((n/c)|0)+.5}}
+   x.fillStyle=K.ast;x.strokeStyle=K.ink;x.lineWidth=1.5;for(const u of U){x.beginPath();x.arc(u.x*cs,u.y*cs,5,0,7);x.fill();x.stroke()}
+   x.fillStyle=K.goal;x.strokeStyle='#fff';x.lineWidth=3;x.beginPath();x.arc(gx,gy,12,0,7);x.fill();x.stroke();$('fA').textContent=asks}}}
+
+// ---------- deck ----------
+const NOTES=[
+"[0:20] Hi everyone, I’m Rishabh. My topic is A* versus Dijkstra in modern game pathfinding, and the question I was given is: how do modern game engines use heuristic search to improve real-time navigation? Everything you’ll see is live code running in this page, not video, so I’ll poke at it as we go.",
+"[0:50] Let me start with the problem. That orange dot is an enemy. The green dot is its target; right now that’s my mouse. [move the mouse around] Every time I move, its old path is useless, so it re-plans from scratch, about 14 times a second. The counter shows how many searches it has done and how long each one took, measured live. Now scale that up. A frame at 60 fps is 16.7 milliseconds, and pathfinding shares it with rendering and physics. A real game has hundreds of these agents, all chasing things that move. So finding a shortest path isn’t the hard part; that’s been solved since the 50s. The real-time problem is finding it while looking at as little of the map as possible. Keep an eye on the orange cells; that’s the work, and that’s what this whole talk is about reducing.",
+"[0:40] First, how does the AI see a level? On the left is what the player sees: grass, mud, rocks. [it flips to AI view] The AI sees a weighted graph. Nodes are places you can stand. Edges are legal moves. Costs are the price of a move, so here walking through mud costs 3 instead of 1, and rocks just have no node. So pathfinding is shortest path on a weighted graph, which is exactly what we studied in class. Both algorithms solve that same problem and both return an optimal path. The only difference is which node they expand next.",
+"[0:55] The baseline is Dijkstra’s algorithm, from 1959. It keeps a priority queue ordered by g of n, the exact cost from the start. Pop the cheapest node, relax its neighbours, repeat until the goal comes off the queue. The number in each cell is g. Watch the shape: it grows as a ring, 1, 2, 3, 4, in every direction, including directly away from the goal. It’s guaranteed optimal for non-negative costs, but it’s blind. It has no idea where the goal is. Here it expands most of the map just to find one short path. This is the uniform-cost search we saw in class.",
+"[1:15] A*, from 1968, changes one line. The priority becomes f = g + h. g is still the cost so far. h is a heuristic: an estimate of the cost remaining. Here it’s Manhattan distance, how far in rows and columns. Same map: top-left of each cell is g, top-right is h, the big number is f. A* always pops the lowest f, so it heads straight at the goal, hits the wall, and only then spreads just enough to get around it. Same path length, a fraction of the cells. A* was invented in 1968 at SRI to steer Shakey, one of the first mobile robots. Two properties from class matter. Admissible: h never overestimates the true remaining cost, and then A* is still guaranteed optimal. Consistent: h obeys the triangle inequality, and then A* never has to expand a node twice. Manhattan distance on this grid is both. And if you set h to zero, this is exactly Dijkstra. So Dijkstra isn’t a rival of A*, it’s A* with no information.",
+"[1:10] Here they are racing on a bigger map. Blue is Dijkstra, orange is A*. With a wall in the way: identical path length, and A* does about half the work. [click Open field] In open space the gap is huge: A* walks almost straight there. [click Dead end] And here’s the honest part. The heuristic gets fooled: it runs into the pocket, finds it’s a dead end, and has to back out. [click Maze] Mazes are its worst case, because straight-line distance is misleading everywhere. [click Swamp] And it isn’t just about walls. The brown cells are swamp that costs 5 to cross. Both algorithms route around or through it by total cost, and they still agree on the cost. Notice A* never does more work than Dijkstra, and the path cost is always the same. I can also draw walls live if anyone wants to try to break it.",
+"[0:55] So how much should we trust the heuristic? Think of it as a dial. f = g + w times h. The brown band is swamp that costs 5 per step, so the cheapest route goes around it. [drag to 0] At w = 0 that’s Dijkstra; it floods the whole map. [drag to 1] At 1 it’s A*: the same optimal path around the swamp, with far fewer nodes. [drag slowly to 2, then 3+] Push past 1 and you get weighted A*. It trusts the straight-line guess so much that it wades straight through the swamp. Far fewer nodes, but the path now costs about 19% more; the dashed green line is the optimal path it gave up. We gave up admissibility, so we gave up the guarantee. Games take this deal all the time, because a slightly worse path that’s ready this frame beats a perfect path that arrives late. That’s the theory. Now, what do real engines do with it? Four techniques.",
+"[0:55] Technique one: shrink the graph. Unity and Unreal don’t run A* on a grid at all. Offline, they bake the walkable space into a navigation mesh, a handful of convex polygons. Each polygon is one node. Then A* runs over polygons; in this room that’s 7 nodes instead of over a thousand grid cells, so every search is far cheaper. The result is a corridor of polygons, and the engine string-pulls it into straight line segments, which also looks more natural than a grid path. Unity’s manual literally says A* is what Unity uses. Unreal, Godot and O3DE all build on the same open-source library, Recast and Detour. And Unreal exposes a setting called HeuristicScale, which is the w dial from the last slide. [click somewhere to send the agent]",
+"[1:00] Technique two: a smarter heuristic. Remember the dead end. Straight-line distance doesn’t know about walls, so on the left A* fills the whole pocket before it finds the way around. The fix is to give the heuristic knowledge of the obstacles. On the right, I first cut the map into 5-by-5 chunks and solve that tiny coarse graph backwards from the goal; that’s the dashed blue line. Then the real A* uses those coarse distances as its h. It never enters the pocket. The catch: this h isn’t strictly admissible, so optimality is no longer guaranteed, even though here the path comes out the same length. The game Factorio does exactly this for its enemies over huge maps: one abstract pathfinder provides the heuristic for the real one. In the research literature the coarse-then-fine idea is called HPA*, which reported up to 10 times faster with paths within 1% of optimal. [click to move the goal]",
+"[0:50] Technique three: budget the search. Even a good search can be too big for one frame. So engines pause it. Unity only expands 100 nodes per frame by default and continues next frame. Here the search runs in slices, and the bar chart shows nodes per frame: every bar stays under the line. The agent waits a few frames for its path, which nobody notices, and the frame rate never drops. [click No limit] With no limit, it finishes in one frame, but that frame is a spike, and that’s a visible stutter. [click 25] A smaller budget is smoother but slower to answer. Same family of trick: cap the total number of nodes and accept a partial path toward the goal.",
+"[0:55] Technique four is knowing when not to use A*. A* answers one start to one goal. If 380 units all want the same spot, that’s 380 searches. Instead, run Dijkstra once, backwards from the goal, over the whole map. Its blindness is now a feature: it computes the distance from everywhere. Each cell stores an arrow to its cheapest neighbour; that’s called a flow field. The units don’t search at all, they just read the arrow under their feet. [click to move the goal] One click, one search, everybody re-routes. This is how strategy and tower-defense games move large crowds.",
+"[0:45] And this isn’t just theory. Unity: A* over a navmesh, capped per frame. Unreal, Godot, O3DE: Recast and Detour, with a heuristic scale. Left 4 Dead: Valve’s own slides say A* through the navigation mesh for every zombie and bot. Factorio: an abstract pathfinder that supplies the heuristic. HPA* from the research side: plan over clusters, then refine. And strategy and tower-defense games: flow fields. Every row is one of the four ideas, usually two combined.",
+"[0:45] So, back to the question: how do modern game engines use heuristic search to improve real-time navigation? They use A* to spend work only where the path probably is, and then they engineer around it. One, guide: the heuristic aims the search; same optimal path as Dijkstra for a fraction of the nodes. Two, shrink: navmeshes and hierarchies mean fewer nodes and better-informed heuristics. Three, budget: weights and per-frame caps trade a little optimality or latency for a steady frame rate. Four, switch: when many agents share a goal, go back to Dijkstra as a flow field.",
+"[0:10] If you remember one line: A* is Dijkstra with a sense of direction. Everything here, including the code, is on GitHub; the link and QR code are on screen. Happy to take questions, and I can pull any demo back up."];
+const slides=[...document.querySelectorAll('.slide')];let cur=-1,tStart=0;
+function show(i){i=Math.max(0,Math.min(slides.length-1,i));if(i===cur)return;if(cur>=0)slides[cur].classList.remove('on');cur=i;slides[i].classList.add('on');if(demos[i])demos[i].enter();
+ $('pos').textContent=(i+1)+' / '+slides.length;$('bar').style.width=(i/(slides.length-1)*100)+'%';$('notes').textContent=NOTES[i];if(i>0&&!tStart)tStart=performance.now();try{history.replaceState(null,'','#s'+(i+1))}catch(e){}}
+function fit(){const s=Math.min(innerWidth/1600,innerHeight/900);$('stage').style.transform='scale('+s+') translate(-50%,-50%)'}
+addEventListener('resize',fit);fit();
+const full=()=>{try{(document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen()).catch(()=>{})}catch(e){}};
+addEventListener('keydown',e=>{if(e.target.tagName==='INPUT'&&(e.key==='ArrowLeft'||e.key==='ArrowRight'))return;
+ if(['ArrowRight','PageDown',' ','Enter'].includes(e.key)){e.preventDefault();show(cur+1)}else if(['ArrowLeft','PageUp','Backspace'].includes(e.key)){e.preventDefault();show(cur-1)}
+ else if(e.key==='n'||e.key==='N')$('notes').classList.toggle('on');else if(e.key==='f'||e.key==='F')full();else if(e.key==='Home')show(0);else if(e.key==='End')show(slides.length-1)});
+$('bP').onclick=()=>show(cur-1);$('bX').onclick=()=>show(cur+1);
+document.querySelectorAll('button').forEach(b=>b.addEventListener('click',()=>b.blur()));
+let last=performance.now();(function loop(now){const dt=Math.min(.05,(now-last)/1000);last=now;try{if(demos[cur])demos[cur].tick(dt)}catch(e){console.error(e)}
+ requestAnimationFrame(loop)})(last);
+const h0=/^#s(\d+)$/.exec(location.hash);show(h0?+h0[1]-1:0);
+addEventListener('hashchange',()=>{const m=/^#s(\d+)$/.exec(location.hash);if(m)show(+m[1]-1)});
+</script>
+</body>
+</html>

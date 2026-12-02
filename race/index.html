@@ -1,0 +1,196 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>A* vs. Dijkstra — interactive race</title>
+<style>
+  :root { --ink:#121826; --panel:#1E2638; --paper:#F4EFE4; --soft:#B8C2D6; --dij:#5B8DEF; --ast:#F28C38; --wall:#5A6478; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--ink); color:var(--soft); font:16px/1.45 Inter, system-ui, -apple-system, Segoe UI, Roboto, sans-serif; }
+  header { padding:28px 24px 8px; max-width:1240px; margin:auto; }
+  h1 { color:var(--paper); font-size:28px; margin:0 0 6px; }
+  header p { margin:0; }
+  .controls { max-width:1240px; margin:16px auto 0; padding:0 24px; display:flex; flex-wrap:wrap; gap:10px; align-items:center; }
+  button, select { background:var(--panel); color:var(--paper); border:1px solid #33405c; border-radius:10px; padding:9px 14px; font:inherit; cursor:pointer; }
+  button.primary { background:var(--ast); color:var(--ink); border-color:var(--ast); font-weight:600; }
+  button:hover { filter:brightness(1.15); }
+  label { display:flex; gap:8px; align-items:center; }
+  input[type=range] { accent-color:var(--ast); }
+  .boards { max-width:1240px; margin:18px auto; padding:0 24px; display:grid; grid-template-columns:1fr 1fr; gap:24px; }
+  .board h2 { margin:0 0 8px; font-size:18px; display:flex; justify-content:space-between; }
+  .board h2 .n { font-variant-numeric:tabular-nums; }
+  .dij h2 { color:var(--dij); } .ast h2 { color:var(--ast); }
+  canvas { width:100%; height:auto; background:var(--panel); border-radius:12px; touch-action:none; display:block; }
+  .hint { max-width:1240px; margin:0 auto 32px; padding:0 24px; font-size:14px; }
+  kbd { background:var(--panel); border:1px solid #33405c; border-radius:6px; padding:1px 6px; }
+  @media (max-width:800px) { .boards { grid-template-columns:1fr; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>A* vs. Dijkstra — race them yourself</h1>
+  <p>Draw walls, move the start and goal, then hit <b>Race</b>. Both searches run on the same map; the counters show how many cells each one had to expand.</p>
+</header>
+
+<div class="controls">
+  <button class="primary" id="race">▶ Race</button>
+  <button id="maze">Random maze</button>
+  <button id="clear">Clear walls</button>
+  <label>Moves <select id="moves"><option value="4">4-way</option><option value="8">8-way</option></select></label>
+  <label>A* heuristic <select id="heur"><option value="auto">Manhattan / Octile</option><option value="euclid">Euclidean</option></select></label>
+  <label>Weight w <input type="range" id="weight" min="1" max="5" step="0.5" value="1"><span id="wval">1.0</span></label>
+  <label>Speed <input type="range" id="speed" min="1" max="20" value="4"></label>
+</div>
+
+<div class="boards">
+  <div class="board dij"><h2><span>Dijkstra · f = g</span><span class="n" id="nd">0 expanded</span></h2><canvas id="cd"></canvas></div>
+  <div class="board ast"><h2><span id="atitle">A* · f = g + h</span><span class="n" id="na">0 expanded</span></h2><canvas id="ca"></canvas></div>
+</div>
+<p class="hint">Click or drag on either board to draw / erase walls. Drag the <span style="color:#3DDC97">green</span> start or <span style="color:#FF5C7A">pink</span> goal to move them. Try weight &gt; 1 to see weighted A* get faster — and sometimes return a longer path.</p>
+
+<script>
+const COLS = 40, ROWS = 24, CS = 22;
+const C = { ink:'#121826', panel:'#1E2638', floor:'#262F45', paper:'#F4EFE4', dij:'#5B8DEF', ast:'#F28C38', wall:'#5A6478', start:'#3DDC97', goal:'#FF5C7A' };
+let walls = new Set(), start = [3, 12], goal = [36, 12];
+const key = (x, y) => x + ',' + y;
+const canvases = [document.getElementById('cd'), document.getElementById('ca')];
+canvases.forEach(c => { c.width = COLS * CS; c.height = ROWS * CS; });
+
+// ---- search (records expansion order) ----
+class Heap { constructor(){this.a=[];} push(v){const a=this.a;a.push(v);let i=a.length-1;while(i>0){const p=(i-1)>>1;if(cmp(a[p],a[i])<=0)break;[a[p],a[i]]=[a[i],a[p]];i=p;}}
+  pop(){const a=this.a,top=a[0],last=a.pop();if(a.length){a[0]=last;let i=0;for(;;){let l=2*i+1,r=l+1,m=i;if(l<a.length&&cmp(a[l],a[m])<0)m=l;if(r<a.length&&cmp(a[r],a[m])<0)m=r;if(m===i)break;[a[m],a[i]]=[a[i],a[m]];i=m;}}return top;} get size(){return this.a.length;} }
+function cmp(p, q) { return p[0] - q[0] || q[1] - p[1] || p[2] - q[2]; } // f, then larger g, then FIFO
+
+function neighbors(x, y, eight) {
+  const out = [], free = (a, b) => a >= 0 && b >= 0 && a < COLS && b < ROWS && !walls.has(key(a, b));
+  for (const [dx, dy] of [[1,0],[-1,0],[0,1],[0,-1]]) if (free(x+dx, y+dy)) out.push([x+dx, y+dy, 1]);
+  if (eight) for (const [dx, dy] of [[1,1],[1,-1],[-1,1],[-1,-1]])
+    if (free(x+dx, y+dy) && free(x+dx, y) && free(x, y+dy)) out.push([x+dx, y+dy, Math.SQRT2]);
+  return out;
+}
+function search(hfn, w, eight) {
+  const g = new Map([[key(...start), 0]]), parent = new Map(), closed = new Set(), order = [];
+  const heap = new Heap(); let n = 0; heap.push([w * hfn(start), 0, n++, start]);
+  while (heap.size) {
+    const [, gc, , cur] = heap.pop(), k = key(...cur);
+    if (closed.has(k)) continue;
+    closed.add(k); order.push(cur);
+    if (cur[0] === goal[0] && cur[1] === goal[1]) break;
+    for (const [nx, ny, c] of neighbors(cur[0], cur[1], eight)) {
+      const nk = key(nx, ny), ng = g.get(k) + c;
+      if (ng < (g.has(nk) ? g.get(nk) : Infinity)) { g.set(nk, ng); parent.set(nk, cur); heap.push([ng + w * hfn([nx, ny]), ng, n++, [nx, ny]]); }
+    }
+  }
+  const path = [], gk = key(...goal);
+  if (g.has(gk)) { let c = goal; path.push(c); while (key(...c) !== key(...start)) { c = parent.get(key(...c)); path.push(c); } path.reverse(); }
+  return { order, path, cost: g.get(gk) };
+}
+const H = {
+  zero: () => 0,
+  manhattan: p => Math.abs(p[0]-goal[0]) + Math.abs(p[1]-goal[1]),
+  octile: p => { const dx = Math.abs(p[0]-goal[0]), dy = Math.abs(p[1]-goal[1]); return Math.max(dx,dy) + (Math.SQRT2-1)*Math.min(dx,dy); },
+  euclid: p => Math.hypot(p[0]-goal[0], p[1]-goal[1]),
+};
+
+// ---- drawing ----
+function draw(ctx, color, shown, path, pathShown) {
+  ctx.fillStyle = C.panel; ctx.fillRect(0, 0, COLS*CS, ROWS*CS);
+  const seen = new Map(); (shown || []).forEach((c, i) => seen.set(key(...c), shown.length - i));
+  for (let y = 0; y < ROWS; y++) for (let x = 0; x < COLS; x++) {
+    const k = key(x, y);
+    let fill = C.floor;
+    if (walls.has(k)) fill = C.wall;
+    else if (seen.has(k)) { ctx.globalAlpha = seen.get(k) < 6 ? 1 : 0.55; fill = seen.get(k) < 3 ? C.paper : color; }
+    ctx.fillStyle = fill; ctx.beginPath(); ctx.roundRect(x*CS+1, y*CS+1, CS-2, CS-2, 4); ctx.fill(); ctx.globalAlpha = 1;
+  }
+  if (path && pathShown) {
+    ctx.strokeStyle = C.paper; ctx.lineWidth = 5; ctx.lineJoin = ctx.lineCap = 'round'; ctx.beginPath();
+    path.slice(0, pathShown).forEach(([x, y], i) => ctx[i ? 'lineTo' : 'moveTo'](x*CS+CS/2, y*CS+CS/2)); ctx.stroke();
+  }
+  for (const [p, c] of [[start, C.start], [goal, C.goal]]) { ctx.fillStyle = c; ctx.beginPath(); ctx.arc(p[0]*CS+CS/2, p[1]*CS+CS/2, CS*0.38, 0, 7); ctx.fill(); }
+}
+const ctxs = canvases.map(c => c.getContext('2d'));
+function idle() { draw(ctxs[0], C.dij); draw(ctxs[1], C.ast); }
+
+// ---- race animation ----
+let anim = null;
+function race() {
+  cancelAnimationFrame(anim);
+  const eight = document.getElementById('moves').value === '8';
+  const hsel = document.getElementById('heur').value;
+  const w = +document.getElementById('weight').value;
+  const hfn = hsel === 'euclid' ? H.euclid : (eight ? H.octile : H.manhattan);
+  document.getElementById('atitle').textContent = w > 1 ? `Weighted A* · f = g + ${w}·h` : 'A* · f = g + h';
+  const runs = [search(H.zero, 1, eight), search(hfn, w, eight)];
+  const labels = [document.getElementById('nd'), document.getElementById('na')];
+  const colors = [C.dij, C.ast];
+  let step = 0;
+  const tick = () => {
+    const sp = +document.getElementById('speed').value;
+    step += sp;
+    let alldone = true;
+    runs.forEach((r, i) => {
+      const n = Math.min(r.order.length, step);
+      const over = step - r.order.length;
+      const pathShown = over > 0 ? Math.min(r.path.length, Math.ceil(over / Math.max(1, sp / 3))) : 0;
+      if (n < r.order.length || pathShown < r.path.length) alldone = false;
+      draw(ctxs[i], colors[i], r.order.slice(0, n), r.path, pathShown);
+      const done = n === r.order.length;
+      labels[i].textContent = `${n} expanded` + (done ? (r.path.length ? ` · cost ${r.cost.toFixed(r.cost % 1 ? 2 : 0)}` : ' · no path') : '');
+    });
+    if (!alldone) anim = requestAnimationFrame(tick);
+  };
+  tick();
+}
+
+// ---- editing ----
+let mode = null;
+function cellFrom(e, c) { const r = c.getBoundingClientRect(); return [Math.floor((e.clientX - r.left) / r.width * COLS), Math.floor((e.clientY - r.top) / r.height * ROWS)]; }
+canvases.forEach(c => {
+  c.addEventListener('pointerdown', e => {
+    cancelAnimationFrame(anim); c.setPointerCapture(e.pointerId);
+    const [x, y] = cellFrom(e, c);
+    if (x === start[0] && y === start[1]) mode = 'start';
+    else if (x === goal[0] && y === goal[1]) mode = 'goal';
+    else { mode = walls.has(key(x, y)) ? 'erase' : 'draw'; apply(x, y); }
+  });
+  c.addEventListener('pointermove', e => { if (mode) apply(...cellFrom(e, c)); });
+  c.addEventListener('pointerup', () => { mode = null; });
+});
+function apply(x, y) {
+  if (x < 0 || y < 0 || x >= COLS || y >= ROWS) return;
+  const k = key(x, y), isEnd = (x === start[0] && y === start[1]) || (x === goal[0] && y === goal[1]);
+  if (mode === 'start' && !walls.has(k) && !(x === goal[0] && y === goal[1])) start = [x, y];
+  else if (mode === 'goal' && !walls.has(k) && !(x === start[0] && y === start[1])) goal = [x, y];
+  else if (mode === 'draw' && !isEnd) walls.add(k);
+  else if (mode === 'erase') walls.delete(k);
+  idle(); document.getElementById('nd').textContent = document.getElementById('na').textContent = '0 expanded';
+}
+
+function randomMaze() {
+  walls = new Set();
+  for (let y = 0; y < ROWS; y++) for (let x = 0; x < COLS; x++) walls.add(key(x, y));
+  const st = [[1, 1]]; walls.delete(key(1, 1));
+  while (st.length) {
+    const [x, y] = st[st.length - 1];
+    const opts = [[2,0],[-2,0],[0,2],[0,-2]].filter(([dx, dy]) => x+dx > 0 && y+dy > 0 && x+dx < COLS-1 && y+dy < ROWS-1 && walls.has(key(x+dx, y+dy)));
+    if (!opts.length) { st.pop(); continue; }
+    const [dx, dy] = opts[Math.floor(Math.random() * opts.length)];
+    walls.delete(key(x + dx/2, y + dy/2)); walls.delete(key(x + dx, y + dy)); st.push([x + dx, y + dy]);
+  }
+  for (const k of [...walls]) { const [x, y] = k.split(',').map(Number); if (x > 0 && y > 0 && x < COLS-1 && y < ROWS-1 && Math.random() < 0.1) walls.delete(k); }
+  start = [1, 1]; goal = [COLS % 2 ? COLS - 2 : COLS - 3, ROWS % 2 ? ROWS - 2 : ROWS - 3];
+  walls.delete(key(...goal)); idle();
+}
+
+document.getElementById('race').onclick = race;
+document.getElementById('maze').onclick = randomMaze;
+document.getElementById('clear').onclick = () => { walls = new Set(); idle(); };
+document.getElementById('weight').oninput = e => document.getElementById('wval').textContent = (+e.target.value).toFixed(1);
+// default map: a wall with a gap
+for (let y = 3; y < ROWS; y++) walls.add(key(20, y));
+idle();
+</script>
+</body>
+</html>
